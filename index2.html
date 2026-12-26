@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ساحة الأبطال</title>
+<style>
+  html,body{margin:0;height:100%;background:#0d0b1e;overflow:hidden;font-family:system-ui,Tahoma,sans-serif}
+  canvas{display:block;margin:auto;touch-action:manipulation}
+  #test{position:fixed;bottom:8px;left:0;right:0;display:flex;gap:6px;justify-content:center}
+  #test button{font:bold 14px system-ui;padding:10px 12px;border:0;border-radius:10px;background:#ffd23f}
+  #status{position:fixed;top:4px;left:6px;color:#8a86b5;font-size:11px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="status"></div>
+<div id="test">
+  <button data-t="join">متابع جديد</button>
+  <button data-t="like">لايك ×15</button>
+  <button data-t="rose">وردة 🌹</button>
+  <button data-t="gift">هدية 100💎</button>
+</div>
+<script>
+const W = 540, H = 960, TOP = 230, BOTTOM = 870;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+cv.width = W; cv.height = H;
+function fit(){ const s = Math.min(innerWidth / W, innerHeight / H); cv.style.width = W*s+'px'; cv.style.height = H*s+'px'; }
+addEventListener('resize', fit); fit();
+
+// المستويات: غيّر النقاط أو الأسماء على كيفك
+const LEVELS = [
+  {min:0,    name:'مبتدئ',       r:24, speed:40,  color:'#9aa0c3'},
+  {min:30,   name:'هالة ملونة',  r:30, speed:55,  color:'#3ddc97'},
+  {min:150,  name:'درع',         r:37, speed:75,  color:'#3fb6ff'},
+  {min:600,  name:'ذيل ناري',    r:46, speed:110, color:'#ff7a3d'},
+  {min:3000, name:'ملك 👑',      r:60, speed:90,  color:'#ffd23f'}
+];
+const players = new Map(), pops = [];
+let banner = null;
+
+function levelOf(p){ let i = 0; while (i+1 < LEVELS.length && p.score >= LEVELS[i+1].min) i++; return i; }
+
+function getPlayer(u){
+  let p = players.get(u.id);
+  if (!p) {
+    // إذا الساحة امتلت نشيل أقل واحد نقاط
+    if (players.size >= 60) players.delete([...players.values()].sort((a,b)=>a.score-b.score)[0].id);
+    const a = Math.random()*Math.PI*2;
+    p = {id:u.id, name:u.name, score:0, level:0, x:60+Math.random()*(W-120), y:TOP+60+Math.random()*(BOTTOM-TOP-120),
+         dx:Math.cos(a), dy:Math.sin(a), img:null, trail:[]};
+    if (u.avatar) { p.img = new Image(); p.img.src = u.avatar; }
+    players.set(u.id, p);
+  }
+  return p;
+}
+
+function handle(e){
+  const p = getPlayer(e.user);
+  const add = e.type === 'like' ? e.count
+            : e.type === 'gift' ? e.diamonds * e.count * (e.diamonds === 1 ? 30 : 50)
+            : e.type === 'follow' || e.type === 'share' ? 20 : 0;
+  p.score += add;
+  if (add) pops.push({x:p.x, y:p.y, text:(e.type==='gift' ? '🎁 ' : e.type==='like' ? '❤️ ' : '⭐ ')+'+'+add, t:1.4});
+  const lv = levelOf(p);
+  if (lv > p.level) { p.level = lv; banner = {text:p.name+' ← '+LEVELS[lv].name, color:LEVELS[lv].color, t:3}; }
+}
+
+function avatar(p, x, y, r){
+  g.save(); g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.clip();
+  if (p.img && p.img.complete && p.img.naturalWidth) g.drawImage(p.img, x-r, y-r, r*2, r*2);
+  else {
+    g.fillStyle = 'hsl('+([...p.id].reduce((s,c)=>s+c.charCodeAt(0),0)*47%360)+' 60% 45%)';
+    g.fillRect(x-r,y-r,r*2,r*2); text([...p.name][0] || '?', x, y+r*.35, r, '#fff');
+  }
+  g.restore();
+}
+function text(s,x,y,size,color){ g.font='bold '+size+'px system-ui,Tahoma'; g.textAlign='center'; g.direction='rtl'; g.fillStyle=color; g.fillText(s,x,y); }
+
+let last = performance.now();
+function frame(now){
+  const dt = Math.min((now-last)/1000, .05); last = now;
+  g.fillStyle = '#0d0b1e'; g.fillRect(0,0,W,H);
+  g.strokeStyle = '#2b2760'; g.lineWidth = 3; g.strokeRect(10,TOP,W-20,BOTTOM-TOP);
+
+  text('⚔️ ساحة الأبطال ⚔️', W/2, 42, 30, '#fff');
+  text('لايك ❤️ حتى تكبر  •  وردة 🌹 أو هدية 🎁 حتى تتطور', W/2, 70, 16, '#b9b5e8');
+  [...players.values()].sort((a,b)=>b.score-a.score).slice(0,3).forEach((p,i)=>{
+    const x = [W/2, W/2+170, W/2-170][i];
+    avatar(p, x, 128, 30);
+    text(['🥇','🥈','🥉'][i]+' '+p.name.slice(0,14), x, 182, 16, '#fff');
+    text(String(p.score), x, 204, 15, '#ffd23f');
+  });
+
+  for (const p of [...players.values()].sort((a,b)=>a.score-b.score)) {
+    const L = LEVELS[p.level];
+    p.x += p.dx*L.speed*dt; p.y += p.dy*L.speed*dt;
+    if (p.x < 10+L.r || p.x > W-10-L.r) { p.dx *= -1; p.x = Math.max(10+L.r, Math.min(W-10-L.r, p.x)); }
+    if (p.y < TOP+L.r || p.y > BOTTOM-L.r-22) { p.dy *= -1; p.y = Math.max(TOP+L.r, Math.min(BOTTOM-L.r-22, p.y)); }
+
+    if (p.level >= 3) {
+      p.trail.unshift({x:p.x,y:p.y}); if (p.trail.length > 18) p.trail.pop();
+      p.trail.forEach((q,i)=>{ g.globalAlpha = .35*(1-i/18); g.fillStyle = i%2?'#ff3d3d':'#ffb03d';
+        g.beginPath(); g.arc(q.x,q.y,L.r*(1-i/22),0,Math.PI*2); g.fill(); });
+      g.globalAlpha = 1;
+    }
+    avatar(p, p.x, p.y, L.r);
+    if (p.level >= 1) { g.strokeStyle = L.color; g.lineWidth = 3+p.level; g.beginPath(); g.arc(p.x,p.y,L.r+3,0,Math.PI*2); g.stroke(); }
+    if (p.level >= 2) { g.globalAlpha=.5; g.lineWidth=2; g.setLineDash([10,8]); g.beginPath(); g.arc(p.x,p.y,L.r+12,now/500,now/500+Math.PI*2); g.stroke(); g.setLineDash([]); g.globalAlpha=1; }
+    if (p.level >= 4) text('👑', p.x, p.y-L.r-10, 34, '#fff');
+    text(p.name.slice(0,14), p.x, p.y+L.r+18, 14, '#fff');
+  }
+
+  for (let i = pops.length-1; i >= 0; i--) {
+    const q = pops[i]; q.t -= dt; q.y -= 40*dt;
+    if (q.t <= 0) { pops.splice(i,1); continue; }
+    g.globalAlpha = Math.min(1,q.t); text(q.text, q.x, q.y, 20, '#fff'); g.globalAlpha = 1;
+  }
+  if (banner) {
+    banner.t -= dt;
+    g.fillStyle = banner.color; g.fillRect(20, BOTTOM+14, W-40, 50);
+    text(banner.text.slice(0,40), W/2, BOTTOM+47, 22, '#14102b');
+    if (banner.t <= 0) banner = null;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// أزرار التجربة
+let n = 0;
+document.getElementById('test').onclick = ev => {
+  const t = ev.target.dataset.t; if (!t) return;
+  const names = ['علي','زهراء','حسين','مريم','كرار','نور','سجاد','رقية'];
+  if (t === 'join' || n === 0) n++;
+  const i = t === 'join' ? n-1 : Math.floor(Math.random()*n);
+  const user = {id:'test'+i, name:names[i%names.length]+(i>7?' '+i:'')};
+  handle(t==='join' ? {type:'join',user} : t==='like' ? {type:'like',user,count:15}
+       : {type:'gift',user,count:1,diamonds:t==='rose'?1:100});
+};
+
+// الربط ويا السيرفر (يشتغل بس من تفتح اللعبة من السيرفر)
+if (location.protocol.startsWith('http')) {
+  const status = document.getElementById('status');
+  if (!location.search.includes('test')) document.getElementById('test').style.display = 'none';
+  (function connect(){
+    const ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+    ws.onmessage = m => { const e = JSON.parse(m.data); if (e.type === 'status') status.textContent = e.text; else handle(e); };
+    ws.onclose = () => setTimeout(connect, 2000);
+  })();
+}
+</script>
+</body>
+</html>
